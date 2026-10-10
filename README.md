@@ -88,10 +88,9 @@ This single bot application is shared by all your Discord servers — you do not
        {
            key: "privato",
            label: "Privato",
-           guildId: "<DISCORD_GUILD_ID_PRIVATO>",
+           dm: true,
            rootDir: "<PRIVATE_SERVER_ROOT_PATH>\\privato",
-           port: 19134,
-           ownerOnly: true
+           port: 19134
        }
    ],
    ```
@@ -102,6 +101,8 @@ This single bot application is shared by all your Discord servers — you do not
    - `rootDir` — the folder from Phase 1 for this server
    - `port` — the port this server listens on (must be different for each server if they run on the same PC)
    - `ownerOnly` — optional, defaults to `false`. Set it to `true` for a private server: only you (`OWNER_ID`, configured above) will be able to run commands for it, even inside its own Discord server — everyone else's messages there are ignored
+   - `dm` — optional, defaults to `false`. If `true`, the entry has no guild (leave `guildId` out): it is controlled only by you (`OWNER_ID`) through DMs with the bot, using the `priv` commands (see "Available Discord Commands"). Only one entry can use this
+   - `inactive` — optional, defaults to `false`. If `true`, the server is skipped entirely (no manager, no updates); in its Discord server the bot only replies to the owner that it is inactive
 8. Save the file
 
 **To find a Discord server's ID (`guildId`):** with Developer Mode enabled (step 6 above), right-click the server's icon in the server list on the left of Discord and select "Copy Server ID".
@@ -193,7 +194,9 @@ The **same commands** are available in every Discord server configured in `SERVE
 - `!ip` — Show the public IP and connection port
 - `!update` — Check for and apply an update, if the server is idle
 
-A message sent in a Discord server that is not listed in `SERVERS`, or in a DM, is ignored by these commands. For an entry marked `ownerOnly: true` (e.g. a private server), only you (`OWNER_ID`) can use these commands — messages from anyone else in that Discord server are ignored, even though the server itself may have other members.
+The private server (entry with `dm: true`) is controlled only by you (`OWNER_ID`) in DMs with the bot, using the same commands with a `priv` suffix: `!startpriv`, `!stoppriv`, `!statuspriv`, `!versionpriv`, `!ippriv`, `!updatepriv`. DMs from anyone else are ignored.
+
+A message sent in a Discord server that is not listed in `SERVERS` is ignored by these commands. For an entry marked `ownerOnly: true` (e.g. a private server), only you (`OWNER_ID`) can use these commands — messages from anyone else in that Discord server are ignored, even though the server itself may have other members.
 
 ## Automatic Features
 
@@ -291,6 +294,8 @@ UPDATE_WINDOW_START_HOUR: 2,   // Update window start (2 AM)
 UPDATE_WINDOW_END_HOUR: 5,     // Update window end (5 AM)
 
 EMPTY_SHUTDOWN_MINUTES: 5,     // Inactivity minutes before shutdown
+
+USE_PREVIEW: true,             // true = Bedrock PREVIEW server, false = stable
 ```
 
 After changing `config.js`, restart the bot.
@@ -307,7 +312,7 @@ Enjoy!
 
 Before starting, replace the placeholders in the following files with your machine, Discord and bot values.
 
-- `config.js`: `<DISCORD_BOT_TOKEN>`, `<DISCORD_OWNER_ID>`, and inside `SERVERS`, for each server: `<DISCORD_GUILD_ID_N>` and `<SERVERN_ROOT_PATH>` (add/remove entries as needed) — the private entry uses `<DISCORD_GUILD_ID_PRIVATO>` and `<PRIVATE_SERVER_ROOT_PATH>`; also `<SERVER_ROOT_PATH>` for `UPDATE_TMP_DIR`.
+- `config.js`: `<DISCORD_BOT_TOKEN>`, `<DISCORD_OWNER_ID>`, and inside `SERVERS`, for each server: `<DISCORD_GUILD_ID_N>` and `<SERVERN_ROOT_PATH>` (add/remove entries as needed) — the private entry uses only `<PRIVATE_SERVER_ROOT_PATH>`; also `<SERVER_ROOT_PATH>` for `UPDATE_TMP_DIR`.
 - `start_server_template.bat` (only if you use it): `<SERVERN_ROOT_PATH>` — make one copy per server.
 - `start-bot.ps1`: `<BOT_FOLDER_PATH>`.
 - `start_bot.vbs`: `<BOT_FOLDER_PATH>`.
