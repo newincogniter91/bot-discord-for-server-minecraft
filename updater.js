@@ -9,8 +9,8 @@
 //      wait N seconds, then send "stop" (including the save)
 //   2. download the official zip for the new version
 //   3. extract it into a temporary folder
-//   4. start the new .exe once (the first run may require admin rights)
-//      to generate its default files, then stop it
+//   4. start the new server executable once (the first run may require
+//      admin rights on Windows) to generate its default files, then stop it
 //   5. copy worlds/, permissions.json, server.properties,
 //      allowlist.json, resource_packs/, behavior_packs/, and the
 //      world_resource_packs.json / world_behavior_packs.json manifests
@@ -25,7 +25,6 @@
 const fs = require("fs");
 const fsp = fs.promises;
 const path = require("path");
-const { spawn } = require("child_process");
 const {
     VERSION_API_URL,
     UPDATE_TMP_DIR,
@@ -34,7 +33,7 @@ const {
     USE_PREVIEW
 } = require("./config");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
-const { runPowerShell } = require("./processDiscovery");
+const platform = require("./platform");
 
 /**
  * Like fsp.rm(path, { recursive: true, force: true }), but retries on
@@ -59,7 +58,7 @@ async function rmWithRetry(targetPath, { retries = 5, delayMs = 1000 } = {}) {
     }
 }
 
-/** Query the official Mojang API and return { version, url } for Windows. */
+/** Query the official Mojang API and return { version, url } for this OS. */
 async function fetchLatestVersion() {
     const res = await fetch(VERSION_API_URL);
     if (!res.ok) {
@@ -71,16 +70,16 @@ async function fetchLatestVersion() {
         throw new Error("Unexpected Mojang API response format");
     }
 
-    const downloadType = USE_PREVIEW ? "serverBedrockPreviewWindows" : "serverBedrockWindows";
-    const winLink = links.find(l => l.downloadType === downloadType);
-    if (!winLink) {
-        throw new Error(`Windows download link not found in the API response (${downloadType})`);
+    const downloadType = platform.downloadType(USE_PREVIEW);
+    const link = links.find(l => l.downloadType === downloadType);
+    if (!link) {
+        throw new Error(`Download link not found in the API response (${downloadType})`);
     }
 
-    const match = winLink.downloadUrl.match(/bedrock-server-(.+?)\.zip$/i);
+    const match = link.downloadUrl.match(/bedrock-server-(.+?)\.zip$/i);
     const version = match ? match[1] : null;
 
-    return { version, url: winLink.downloadUrl };
+    return { version, url: link.downloadUrl };
 }
 
 async function downloadZip(url, destPath) {
@@ -92,27 +91,16 @@ async function downloadZip(url, destPath) {
     await fsp.writeFile(destPath, buffer);
 }
 
-async function extractZip(zipPath, destDir) {
-    await fsp.mkdir(destDir, { recursive: true });
-    // -Force overwrites files; -Path/-DestinationPath require quotes for paths with spaces
-    const script = `Expand-Archive -Path "${zipPath}" -DestinationPath "${destDir}" -Force`;
-    await runPowerShell(script);
-}
-
 /**
  * Start the newly extracted server once (to generate default files),
  * then stop it after a few seconds.
  * 
- * Note: Admin elevation is not required because Windows Firewall is
- * already configured to allow bedrock_server.exe without prompts (see README).
+ * Note (Windows): admin elevation is not required because Windows Firewall
+ * is already configured to allow bedrock_server.exe without prompts (see README).
  */
 async function firstRunServer(versionFolderPath) {
     return new Promise((resolve) => {
-        const proc = spawn("bedrock_server.exe", [], {
-            cwd: versionFolderPath,
-            shell: true,
-            windowsHide: false
-        });
+        const proc = platform.spawnServer(versionFolderPath);
 
         // Let the server run for a few seconds, then stop it with "stop"
         setTimeout(() => {
@@ -197,7 +185,7 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
     // 4. extract into a dedicated temporary folder
     const extractDir = path.join(UPDATE_TMP_DIR, `extract-${newVersion}-${Date.now()}`);
     console.log(" Extracting zip...");
-    await extractZip(zipPath, extractDir);
+    await platform.extractZip(zipPath, extractDir);
 
     // Final destination inside the server root
     const newVersionFolder = path.join(rootDir, `bedrock-server-${newVersion}`);

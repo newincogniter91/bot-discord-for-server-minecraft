@@ -66,6 +66,10 @@ module.exports = {
         }
     ],
 
+    // Operating system the bot runs on: "auto" (detected automatically),
+    // "windows" or "linux". Leave "auto" unless you need to force one.
+    PLATFORM: "auto",
+
     // Temporary working folder for downloads and extraction during updates
     UPDATE_TMP_DIR: "<UPDATE_TMP_PATH>",
 

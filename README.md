@@ -1,16 +1,29 @@
 # Minecraft Bedrock Discord Bot - Installation Guide
 
-This guide walks you through the complete installation of the Discord bot for automatic Minecraft Bedrock server management on Windows, starting from scratch.
+This guide walks you through the complete installation of the Discord bot for automatic Minecraft Bedrock server management on **Windows or Linux**, starting from scratch. The same code runs on both: the operating system is detected automatically (see `platform.js` in "Project Files"). Steps that only apply to one system are marked **(Windows)** or **(Linux)**.
 
 The bot can manage **any number of Minecraft servers**. Each server is tied to exactly one Discord server (guild): every configured Discord server gets the **same set of commands** (`!start`, `!stop`, `!status`, `!version`, `!ip`, `!update`), each acting only on its own Minecraft server. You add servers by editing an array in `config.js` — no code changes needed.
 
 ## Prerequisites
 
-- Windows 10 or later
-- Node.js v18 or later (download from https://nodejs.org/)
+- **Windows:** Windows 10 or later, and PowerShell (already included with Windows)
+- **Linux:** any distribution with a 64-bit x86 (x86_64) CPU — the official Bedrock server build is x86_64 only. Mojang officially supports only Ubuntu, but the server runs on other distributions (Debian, Arch, Fedora...) as long as the libraries below are present. For the automatic start at boot you also need **systemd**
+- Node.js v18 or later (download from https://nodejs.org/ or install it with your package manager)
 - One Discord server per Minecraft server you want to manage, where you are an administrator
 - A valid Discord Bot token (see "Creating the Discord Bot" below) — the **same** bot application/token is used across all your Discord servers
-- PowerShell (already included with Windows)
+
+**Linux only:** the bot needs `unzip` (used by the automatic updates), and the Bedrock server needs `libcurl` and OpenSSL (usually already installed):
+
+```
+# Debian / Ubuntu
+sudo apt install unzip libcurl4
+
+# Arch
+sudo pacman -S unzip curl openssl
+
+# Fedora
+sudo dnf install unzip libcurl openssl
+```
 
 ## Phase 1: Preparing the Server Folders
 
@@ -28,12 +41,16 @@ Inside each folder, place a subfolder containing the Bedrock Dedicated server do
 <SERVER2_ROOT_PATH>\bedrock_server\bedrock-server-<VERSION>\
 ```
 
+**(Linux)** The same structure with normal paths, for example `/home/<USER>/minecraft/server1/bedrock-server-<VERSION>/`.
+
 **Important note:** The version number does not matter (1.26.44.3, 1.21.132.3, etc.) — the bot finds it automatically using the `bedrock-server-*` pattern. Each server may use a different or matching version.
 
 If you do not have the server files yet:
 1. Go to https://www.minecraft.net/en-us/download/server/bedrock
-2. Click the download button (Windows)
+2. Click the download button for your system (Windows or Linux)
 3. Extract the zip into the relevant folder for that server
+
+Once the bot is running it downloads the right build for your system by itself during updates (`serverBedrockWindows` or `serverBedrockLinux`, and the Preview equivalents).
 
 ## Phase 2: Discord Bot Configuration
 
@@ -55,7 +72,7 @@ This single bot application is shared by all your Discord servers — you do not
 ### Configuring the Bot Token and the Server List
 
 1. Extract the project into a local folder (for example, `<BOT_FOLDER_PATH>`)
-2. Open `config.js` with a text editor (Notepad, Visual Studio Code, etc.)
+2. Open `config.js` with a text editor (Notepad, Visual Studio Code, nano, etc.)
 3. Find this line:
    ```javascript
    TOKEN: "<DISCORD_BOT_TOKEN>",
@@ -98,7 +115,7 @@ This single bot application is shared by all your Discord servers — you do not
    - `key` — a short unique identifier (letters/numbers only, no spaces), used internally and in `state.json`
    - `label` — a readable name, shown in Discord replies (e.g. "Survival", "Creativo")
    - `guildId` — the ID of the Discord server this entry controls (see below how to find it)
-   - `rootDir` — the folder from Phase 1 for this server
+   - `rootDir` — the folder from Phase 1 for this server. On Windows write backslashes doubled (`"C:\\minecraft\\server1"`); on Linux use a normal path (`"/home/<USER>/minecraft/server1"`)
    - `port` — the port this server listens on (must be different for each server if they run on the same PC)
    - `ownerOnly` — optional, defaults to `false`. Set it to `true` for a private server: only you (`OWNER_ID`, configured above) will be able to run commands for it, even inside its own Discord server — everyone else's messages there are ignored
    - `dm` — optional, defaults to `false`. If `true`, the entry has no guild (leave `guildId` out): it is controlled only by you (`OWNER_ID`) through DMs with the bot, using the `priv` commands (see "Available Discord Commands"). Only one entry can use this
@@ -122,7 +139,9 @@ Repeat this once for **each** Discord server listed in `SERVERS`:
 
 The bot should appear offline in each Discord server (it will appear online when you start it).
 
-## Phase 3: Windows Firewall Configuration
+## Phase 3: Firewall Configuration
+
+### (Windows) Windows Firewall
 
 This step is **important** to avoid confirmation popups during automatic nightly updates.
 
@@ -134,9 +153,17 @@ This step is **important** to avoid confirmation popups during automatic nightly
 3. If you receive a message without errors, the rule was created
 4. Verify it under Settings > Firewall > Allowed apps - you should see the configured rule(s) in the list
 
+### (Linux) Firewall
+
+There are no popups on Linux, so nothing is needed for the updates. If you use a firewall (ufw, firewalld, nftables...), open the UDP port of each server (the `port` value in `SERVERS`) so players can connect, for example:
+
+```
+sudo ufw allow 19132/udp
+```
+
 ## Phase 4: Installing Dependencies and Starting the Bot
 
-1. Open Command Prompt (cmd.exe) or PowerShell
+1. Open Command Prompt (cmd.exe) or PowerShell on Windows, or a terminal on Linux
 2. Change to the bot folder:
    ```
    cd <BOT_FOLDER_PATH>
@@ -149,6 +176,8 @@ This step is **important** to avoid confirmation popups during automatic nightly
    ```
    node bot.js
    ```
+
+**(Linux)** If the bot is not started through the service described in Phase 5, you can keep it running in a normal terminal session with the command above.
 
 If everything works, you will see this in the terminal:
 ```
@@ -163,14 +192,48 @@ The bot is ready. You can test the commands in each Discord server.
 
 To start the bot automatically when the PC boots:
 
-### Option A: Use the Included PowerShell File
+### Option A (Linux): systemd Service
+
+The `install-service.sh` script installs the bot as a systemd service, using the template `minecraft-bot.service`. Before running it, finish Phase 2 and 4 (`config.js` filled in, `npm install` done): if something is missing the service is still installed and enabled, but not started, and the script tells you what to fix.
+
+```
+cd <BOT_FOLDER_PATH>
+sudo ./install-service.sh install
+```
+
+What it does:
+
+- Detects the bot folder (where the script is), the path of `node`, and the user that will run the bot (the user who ran `sudo`; you can choose another with `--user NAME`). The bot never runs as root
+- Checks that Node.js is v18 or later, and warns if `unzip` is missing
+- Fills in the template, copies it to `/etc/systemd/system/minecraft-bot.service`, runs `daemon-reload` and `enable --now`
+- If `node` is installed in a place the script cannot find (for example with nvm), run it with `sudo NODE_BIN=/path/to/node ./install-service.sh install`
+
+The service restarts the bot after a failure, and it uses `KillMode=process`: when the bot is stopped or restarted, **only the bot is stopped — the Minecraft servers stay alive**. At the next start the bot finds them still running and adopts them again (see "State Persistence"). Only a reboot or shutdown of the machine stops them.
+
+Useful commands:
+
+```
+sudo systemctl status minecraft-bot
+sudo systemctl restart minecraft-bot
+journalctl -u minecraft-bot -f
+```
+
+To remove the service:
+
+```
+sudo ./install-service.sh uninstall
+```
+
+This stops, disables and deletes the service. It does **not** touch `config.js`, `state.json` or the Minecraft servers (a server that was running keeps running, without the bot).
+
+### Option B (Windows): Use the Included PowerShell File
 
 The `start_bot.vbs` file already contains a script that starts the bot. You can create a shortcut in the Windows Startup folder:
 
 1. Press Windows + R, type `shell:startup`, and press Enter
 2. Create a new shortcut to `start_bot.vbs`
 
-### Option B: Use Task Scheduler
+### Option C (Windows): Use Task Scheduler
 
 1. Open "Task Scheduler" (search for it in Windows)
 2. Click "Create Task..."
@@ -228,7 +291,8 @@ If there is no new version for a given server, nothing happens to it.
 The bot saves every server's state in a single `state.json` file in the same folder, one entry per `key` in `SERVERS`. If the bot crashes or the PC restarts:
 
 - If a server was running when the bot stopped, the bot attempts to "adopt" the process and keep it online
-- If a server was started manually in Windows (not by the bot), the bot recognizes and manages it, but cannot count players automatically until it stops and restarts it
+- If a server was started manually (not by the bot), the bot recognizes and manages it, but cannot count players automatically until it stops and restarts it
+- On Linux, when the bot runs as a systemd service (Phase 5), stopping or restarting the bot leaves the Minecraft servers running; the bot adopts them again at the next start
 - All Discord commands remain functional
 - Adding a new entry to `SERVERS` after the bot has already run is safe — its state is created automatically on the next start
 
@@ -256,14 +320,16 @@ The token was copied incorrectly from the Discord Developer Portal, or it has ex
 
 ### "The server does not shut down after 5 minutes"
 
-If the server was started manually in Windows (not by the bot), the bot cannot count players and does not perform an automatic shutdown. Start it through the bot with `!start` in the matching Discord server.
+If the server was started manually (not by the bot), or was adopted after a bot restart, the bot cannot count players and does not perform an automatic shutdown. Start it through the bot with `!start` in the matching Discord server.
 
 ### "The update did not work"
 
 The update requires the path configured in `UPDATE_TMP_DIR` to be accessible (the bot creates it). If you receive permission errors:
 
-1. Run the bot as administrator
-2. Verify that the folders are not protected by Windows Defender
+1. **(Windows)** Run the bot as administrator
+2. **(Windows)** Verify that the folders are not protected by Windows Defender
+3. **(Linux)** Make sure the user running the bot owns (or can write in) the server folders and `UPDATE_TMP_DIR`
+4. **(Linux)** If the log says `"unzip" not found`, install it (see Prerequisites)
 
 ### "The first run as administrator does not work"
 
@@ -272,12 +338,24 @@ If the bot cannot start the new server during an update:
 1. Did you configure the firewall as described in Phase 3, for that server's root path?
 2. If you receive a popup, the firewall rule was not created correctly — try the PowerShell command again
 
+### (Linux) "The service does not start"
+
+1. Check the reason with `journalctl -u minecraft-bot -n 50`
+2. The most common causes are `npm install` not done, or `<PLACEHOLDER>` values still present in `config.js`
+3. After fixing, run `sudo systemctl start minecraft-bot`
+
+### (Linux) "The Minecraft server does not start"
+
+1. Check that `rootDir` contains a `bedrock-server-<VERSION>` folder with the **Linux** build (it must contain a file named `bedrock_server`, not `bedrock_server.exe`)
+2. Check that the libraries from Prerequisites are installed, and that the CPU is x86_64 (the server does not run natively on ARM)
+3. Check that the user running the bot can read and write the server folder
+
 ## Adding or Removing a Server Later
 
-1. Stop the bot (close the `node bot.js` process)
+1. Stop the bot (close the `node bot.js` process, or `sudo systemctl stop minecraft-bot` on Linux with the service)
 2. Edit the `SERVERS` array in `config.js`: add, remove, or edit an entry as described in Phase 2
 3. If adding a server, make sure its Discord server has the bot authorized (Phase 2) and its firewall rule exists (Phase 3)
-4. Restart the bot (`node bot.js`)
+4. Restart the bot (`node bot.js`, or `sudo systemctl start minecraft-bot` on Linux with the service)
 
 Removing an entry from `SERVERS` stops the bot from responding to that Discord server; it does not stop an already-running Minecraft server for you — stop it manually or with `!stop` before removing the entry.
 
@@ -296,13 +374,28 @@ UPDATE_WINDOW_END_HOUR: 5,     // Update window end (5 AM)
 EMPTY_SHUTDOWN_MINUTES: 5,     // Inactivity minutes before shutdown
 
 USE_PREVIEW: true,             // true = Bedrock PREVIEW server, false = stable
+
+PLATFORM: "auto",              // "auto" = detect the OS, or force "windows" / "linux"
 ```
 
 After changing `config.js`, restart the bot.
 
+## Project Files
+
+- `bot.js` — the Discord bot and its commands
+- `config.js` — all the settings (token, servers, update window...)
+- `serverManager.js` — start/stop/monitoring logic for one Minecraft server
+- `updater.js`, `updateScheduler.js` — nightly update check and update flow
+- `reconcile.js`, `processDiscovery.js` — find servers already running at startup and match them to `SERVERS`
+- `serverFolder.js`, `state.js` — version folder lookup and the `state.json` persistence
+- `platform.js` — **everything that differs between Windows and Linux** (start the server, kill a process, list processes, extract the zip, pick the right Mojang download). The rest of the code does not care which OS it runs on
+- `minecraft-bot.service`, `install-service.sh` — (Linux) systemd unit template and the script that installs/removes it
+- `start_bot.vbs`, `start-bot.ps1` — (Windows) helpers to start the bot
+
 ## Final Notes
 
 - The bot works best if the PC does not enter standby between 2 and 5 (the update window)
+- Servers are updated with the build for the system the bot runs on: if you move the bot from Windows to Linux (or back), set `USE_PREVIEW` as you like and let the next update download the matching build, or install the right build by hand
 - If you use a local monitor, nightly updates will not show popups — everything runs in the background
 - If problems persist, check the `logs/` folder (if created by the bot during execution)
 
@@ -314,7 +407,8 @@ Before starting, replace the placeholders in the following files with your machi
 
 - `config.js`: `<DISCORD_BOT_TOKEN>`, `<DISCORD_OWNER_ID>`, and inside `SERVERS`, for each server: `<DISCORD_GUILD_ID_N>` and `<SERVERN_ROOT_PATH>` (add/remove entries as needed) — the private entry uses only `<PRIVATE_SERVER_ROOT_PATH>`; also `<SERVER_ROOT_PATH>` for `UPDATE_TMP_DIR`.
 - `start_server_template.bat` (only if you use it): `<SERVERN_ROOT_PATH>` — make one copy per server.
-- `start-bot.ps1`: `<BOT_FOLDER_PATH>`.
-- `start_bot.vbs`: `<BOT_FOLDER_PATH>`.
+- `start-bot.ps1` (Windows): `<BOT_FOLDER_PATH>`.
+- `start_bot.vbs` (Windows): `<BOT_FOLDER_PATH>`.
+- `minecraft-bot.service` (Linux): nothing to edit by hand — `install-service.sh` fills `__USER__`, `__BOT_DIR__` and `__NODE__` for you.
 
 Never share the Discord token. If the original token was published or shared, revoke it in the Discord Developer Portal and generate a new one.

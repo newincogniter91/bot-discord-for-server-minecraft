@@ -4,14 +4,15 @@
 // Encapsulates all logic for ONE Bedrock server: start, graceful stop
 // (the "stop" console command, not a hard kill), log-based player
 // detection, empty-server shutdown, crash restart, and adoption of
-// an existing process found at bot startup (started manually in Windows).
+// an existing process found at bot startup (started manually, or left
+// running from before a bot restart).
 //
 // Known limitation: an "adopted" process does not expose its stdout
 // to Node (it was not launched by this process), so while it remains
 // "adopted" we cannot count online players or auto-shutdown/restart it.
 // Full control returns after the first bot-managed stop+start.
 
-const { spawn } = require("child_process");
+const platform = require("./platform");
 const { findVersionFolder } = require("./serverFolder");
 const { isPidAlive } = require("./processDiscovery");
 const { EMPTY_SHUTDOWN_MINUTES } = require("./config");
@@ -53,7 +54,7 @@ class ServerManager {
         this.adoptedPid = pid;
         this.startedBy = "external";
         this._persistState();
-        console.log(` Server ${this.label}: adopted external process PID ${pid} (started manually in Windows).`);
+        console.log(` Server ${this.label}: adopted external process PID ${pid} (started manually or left running).`);
     }
 
     /** Periodically check that an adopted process is still alive. */
@@ -88,7 +89,7 @@ class ServerManager {
     }
 
     /**
-    * Start the server through the .bat file in the versioned folder.
+    * Start the server executable inside the versioned folder.
     * Returns { ok: bool, message: string }.
      */
     start() {
@@ -111,11 +112,7 @@ class ServerManager {
 
         console.log(` Starting server ${this.label} from ${versionFolder}...`);
 
-        this.process = spawn("bedrock_server.exe", [], {
-            cwd: versionFolder,
-            shell: true,
-            windowsHide: false
-        });
+        this.process = platform.spawnServer(versionFolder);
 
         this.process.stdout.on("data", data => this._handleLogLine(data.toString()));
         this.process.stderr.on("data", data => console.error(`${this.label.toUpperCase()} STDERR:`, data.toString()));
@@ -165,8 +162,8 @@ class ServerManager {
 
     /**
     * Send the "stop" command to the process console (gracefully saving
-    * the world). For an "adopted" process, use taskkill on its PID
-    * because stdin is unavailable.
+    * the world). For an "adopted" process, kill its PID (taskkill on
+    * Windows, SIGTERM on Linux) because stdin is unavailable.
      */
     stop({ reason = "manual request" } = {}) {
         if (!this.isRunning()) {
@@ -185,11 +182,11 @@ class ServerManager {
                 this.process.stdin.write("stop\n");
             } catch {
                 // stdin is not writable: use a forced fallback
-                spawn("taskkill", ["/PID", String(this.process.pid), "/T", "/F"]);
+                platform.killPid(this.process.pid, { force: true });
             }
         } else if (this.adoptedPid) {
             console.log(` Stopping adopted server ${this.label} (PID ${this.adoptedPid}, ${reason})...`);
-            spawn("taskkill", ["/PID", String(this.adoptedPid), "/T", "/F"]);
+            platform.killPid(this.adoptedPid);
             this.adoptedPid = null;
             this.startedBy = null;
             this._persistState();
@@ -202,9 +199,9 @@ class ServerManager {
     forceKill() {
         this.manualStop = true;
         if (this.process) {
-            spawn("taskkill", ["/PID", String(this.process.pid), "/T", "/F"]);
+            platform.killPid(this.process.pid, { force: true });
         } else if (this.adoptedPid) {
-            spawn("taskkill", ["/PID", String(this.adoptedPid), "/T", "/F"]);
+            platform.killPid(this.adoptedPid, { force: true });
         }
         this.process = null;
         this.adoptedPid = null;
@@ -214,7 +211,7 @@ class ServerManager {
 
     status() {
         if (this.process) return ` Server online (managed, ${this.playersOnline} players online)`;
-        if (this.adoptedPid) return " Server online (started manually in Windows, player count unavailable)";
+        if (this.adoptedPid) return " Server online (started manually, player count unavailable)";
         return " Server offline";
     }
 }

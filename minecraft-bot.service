@@ -1,0 +1,23 @@
+# Template for the systemd unit. Do not copy it by hand: install-service.sh
+# fills the __PLACEHOLDERS__ and installs it as /etc/systemd/system/minecraft-bot.service.
+
+[Unit]
+Description=Minecraft Bedrock Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__BOT_DIR__
+ExecStart="__NODE__" "__BOT_DIR__/bot.js"
+Restart=on-failure
+RestartSec=10
+
+# Keep the Minecraft servers alive when the bot stops or restarts: only the
+# bot process is killed. On the next start the bot finds the servers still
+# running and adopts them again (see "State Persistence" in the README).
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

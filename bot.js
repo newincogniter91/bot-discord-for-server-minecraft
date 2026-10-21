@@ -132,7 +132,7 @@ client.on("ready", async () => {
     console.log(` Bot active as ${client.user.tag}`);
 
     // Reconciliation: find servers already running (started manually
-    // in Windows or left running before a bot restart) and adopt them
+    // by hand or left running before a bot restart) and adopt them
     // so status/stop commands work immediately. Skip inactive servers.
     await reconcileOnStartup(
         SERVERS.filter(s => !s.inactive).map(server => ({ manager: managers[server.key], rootDir: server.rootDir }))
