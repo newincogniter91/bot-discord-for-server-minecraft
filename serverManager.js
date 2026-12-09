@@ -101,6 +101,11 @@ class ServerManager {
             return { ok: false, message: `Server ${this.label} is already running.` };
         }
 
+        const requirements = platform.checkRequirements();
+        if (!requirements.ok) {
+            return { ok: false, message: requirements.message };
+        }
+
         const versionFolder = findVersionFolder(this.rootDir);
         if (!versionFolder) {
             return { ok: false, message: ` No installation found for server ${this.label} in ${this.rootDir}.` };

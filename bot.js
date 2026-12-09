@@ -9,6 +9,7 @@ const { reconcileOnStartup } = require("./reconcile");
 const { startUpdateScheduler } = require("./updateScheduler");
 const { fetchLatestVersion, updateServer } = require("./updater");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
+const platform = require("./platform");
 
 function getInstalledVersion(rootDir) {
     const versionFolder = findVersionFolder(rootDir);
@@ -130,6 +131,14 @@ for (const server of SERVERS) {
 
 client.on("ready", async () => {
     console.log(` Bot active as ${client.user.tag}`);
+
+    // Linux ARM64: the server needs box64. Stay silent if it is installed,
+    // otherwise tell the owner (console + DM) that it must be installed by hand.
+    const requirements = platform.checkRequirements();
+    if (!requirements.ok) {
+        console.warn(` ${requirements.message}`);
+        await notifyOwner(client, ` ${requirements.message}`);
+    }
 
     // Reconciliation: find servers already running (started manually
     // by hand or left running before a bot restart) and adopt them

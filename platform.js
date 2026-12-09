@@ -11,6 +11,10 @@
 //   - extractZip(zip, dest)    extract the downloaded server zip
 //   - downloadType(preview)    Mojang API "downloadType" for this OS
 //   - exeName                  server executable name (for log messages)
+//   - checkRequirements()      { ok, message }: is this machine able to run the server?
+//
+// On Linux ARM64 the (x86_64) Bedrock server is run through box64. The bot
+// never installs box64: it only checks that it exists and, if not, reports it.
 //
 // The platform is detected with process.platform. It can be forced with
 // PLATFORM in config.js ("auto" | "windows" | "linux").
@@ -71,6 +75,10 @@ function runPowerShell(script) {
 
 const windows = {
     exeName: "bedrock_server.exe",
+
+    checkRequirements() {
+        return { ok: true, message: "" };
+    },
 
     spawnServer(versionFolder) {
         return spawn("bedrock_server.exe", [], {
@@ -146,6 +154,49 @@ const windows = {
 
 const LINUX_EXE = "bedrock_server";
 
+// Linux on ARM64: the Bedrock build is x86_64 only, so it needs box64.
+const IS_ARM64 = process.arch === "arm64";
+
+/** Full path of the box64 executable, or null if it is not installed. */
+function findBox64() {
+    const dirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+    // systemd services may have a shorter PATH: also try the usual install folders
+    for (const extra of ["/usr/local/bin", "/usr/bin"]) {
+        if (!dirs.includes(extra)) dirs.push(extra);
+    }
+    for (const dir of dirs) {
+        const candidate = path.join(dir, "box64");
+        try {
+            fs.accessSync(candidate, fs.constants.X_OK);
+            return candidate;
+        } catch {
+            // not here: try the next folder
+        }
+    }
+    return null;
+}
+
+/**
+ * Path of the Bedrock server executable behind a PID, or null if the PID is
+ * not a Bedrock server. Handles both a native process (exe = bedrock_server)
+ * and one run through box64 (exe = box64, cmdline = "box64 ./bedrock_server").
+ */
+function bedrockPathOfPid(pid) {
+    const exe = readExePath(pid);
+    if (!exe) return null;
+    if (path.basename(exe) === LINUX_EXE) return exe;
+
+    if (!path.basename(exe).startsWith("box64")) return null;
+    try {
+        const args = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+        const target = args.slice(1).find(a => path.basename(a) === LINUX_EXE);
+        if (!target) return null;
+        return path.resolve(fs.readlinkSync(`/proc/${pid}/cwd`), target);
+    } catch {
+        return null;
+    }
+}
+
 /** Resolve /proc/<pid>/exe, or null if it cannot be read (gone / not ours). */
 function readExePath(pid) {
     try {
@@ -159,6 +210,20 @@ function readExePath(pid) {
 const linux = {
     exeName: LINUX_EXE,
 
+    /** On ARM64 the server needs box64: say so if it is missing, say nothing otherwise. */
+    checkRequirements() {
+        if (!IS_ARM64) return { ok: true, message: "" };
+        if (findBox64()) return { ok: true, message: "" };
+        return {
+            ok: false,
+            message:
+                "This machine is ARM64, but the Bedrock server is x86_64 only and needs box64 to run, " +
+                "and box64 was not found. Build and install it yourself (see " +
+                "https://github.com/ptitSeb/box64/blob/main/docs/COMPILE.md), make sure it is in the PATH, " +
+                "then restart the bot."
+        };
+    },
+
     spawnServer(versionFolder) {
         const exePath = path.join(versionFolder, LINUX_EXE);
         try {
@@ -168,6 +233,17 @@ const linux = {
         }
 
         const ld = process.env.LD_LIBRARY_PATH;
+
+        if (IS_ARM64) {
+            // Run the x86_64 server through box64 (same "trap" trick as below).
+            // box64 looks for the server's x86_64 libraries in BOX64_LD_LIBRARY_PATH.
+            const box64 = findBox64();
+            const bld = process.env.BOX64_LD_LIBRARY_PATH;
+            return spawn("sh", ["-c", `trap '' PIPE; exec "${box64}" ./${LINUX_EXE}`], {
+                cwd: versionFolder,
+                env: { ...process.env, BOX64_LD_LIBRARY_PATH: bld ? `.:${bld}` : "." }
+            });
+        }
         // "trap '' PIPE" makes the server ignore SIGPIPE (ignored signals survive
         // exec). Without it, if the bot stops while the server is running, the
         // server would be killed on its next write to the closed stdout pipe, and
@@ -200,8 +276,8 @@ const linux = {
         const found = [];
         for (const entry of entries) {
             if (!/^\d+$/.test(entry)) continue;
-            const exe = readExePath(entry);
-            if (exe && path.basename(exe) === LINUX_EXE) {
+            const exe = bedrockPathOfPid(entry);
+            if (exe) {
                 found.push({ pid: Number(entry), executablePath: exe });
             }
         }
@@ -216,8 +292,9 @@ const linux = {
             if (err.code !== "EPERM") return false; // ESRCH: no such process
         }
         // Guard against PID reuse: if we can read the executable, it must still be the server
+        // (either bedrock_server itself or box64 running it)
         const exe = readExePath(pid);
-        return exe === null || path.basename(exe) === LINUX_EXE;
+        return exe === null || bedrockPathOfPid(pid) !== null;
     },
 
     extractZip(zipPath, destDir) {

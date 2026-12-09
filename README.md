@@ -7,7 +7,7 @@ The bot can manage **any number of Minecraft servers**. Each server is tied to e
 ## Prerequisites
 
 - **Windows:** Windows 10 or later, and PowerShell (already included with Windows)
-- **Linux:** any distribution with a 64-bit x86 (x86_64) CPU — the official Bedrock server build is x86_64 only. Mojang officially supports only Ubuntu, but the server runs on other distributions (Debian, Arch, Fedora...) as long as the libraries below are present. For the automatic start at boot you also need **systemd**
+- **Linux:** any distribution with a 64-bit x86 (x86_64) CPU — the official Bedrock server build is x86_64 only. On an **ARM64** CPU (for example a Raspberry Pi or an Android phone/tablet running Linux) it can run through [box64](https://github.com/ptitSeb/box64), which you must build and install yourself (see "Linux on ARM64 (box64)" below). Mojang officially supports only Ubuntu, but the server runs on other distributions (Debian, Arch, Fedora...) as long as the libraries below are present. For the automatic start at boot you also need **systemd**
 - Node.js v18 or later (download from https://nodejs.org/ or install it with your package manager)
 - One Discord server per Minecraft server you want to manage, where you are an administrator
 - A valid Discord Bot token (see "Creating the Discord Bot" below) — the **same** bot application/token is used across all your Discord servers
@@ -24,6 +24,14 @@ sudo pacman -S unzip curl openssl
 # Fedora
 sudo dnf install unzip libcurl openssl
 ```
+
+### Linux on ARM64 (box64)
+
+On a Linux ARM64 (`aarch64`) machine the bot detects the architecture by itself and starts the server as `box64 ./bedrock_server`. The same x86_64 Bedrock build is downloaded as on any other Linux machine (Mojang does not publish an ARM build).
+
+- The bot **does not install box64**, because it has to be compiled: follow https://github.com/ptitSeb/box64/blob/main/docs/COMPILE.md and make sure the `box64` command is in the `PATH` (`/usr/local/bin` is fine, also for the systemd service).
+- If box64 is installed, the bot says nothing about it. If it is **missing**, at startup the bot writes a warning in the console and sends a DM to `OWNER_ID`, and `!start` replies with the same message instead of starting the server.
+- 32-bit ARM is not supported (box64 needs a 64-bit system).
 
 ## Phase 1: Preparing the Server Folders
 
@@ -340,7 +348,7 @@ If the bot cannot start the new server during an update:
 ### (Linux) "The Minecraft server does not start"
 
 1. Check that `rootDir` contains a `bedrock-server-<VERSION>` folder with the **Linux** build (it must contain a file named `bedrock_server`, not `bedrock_server.exe`)
-2. Check that the libraries from Prerequisites are installed, and that the CPU is x86_64 (the server does not run natively on ARM)
+2. Check that the libraries from Prerequisites are installed, and that the CPU is x86_64. On ARM64 check that `box64` is installed and in the `PATH` (`box64 --version`), and that the x86_64 libraries the server needs (libcurl, OpenSSL) are available to box64
 3. Check that the user running the bot can read and write the server folder
 
 ## Adding or Removing a Server Later
@@ -377,7 +385,7 @@ After changing `config.js`, restart the bot.
 - `updater.js`, `updateScheduler.js` — nightly update check and update flow
 - `reconcile.js`, `processDiscovery.js` — find servers already running at startup and match them to `SERVERS`
 - `serverFolder.js`, `state.js` — version folder lookup and the `state.json` persistence
-- `platform.js` — **everything that differs between Windows and Linux** (start the server, kill a process, list processes, extract the zip, pick the right Mojang download). The rest of the code does not care which OS it runs on
+- `platform.js` — **everything that differs between Windows and Linux** (start the server, kill a process, list processes, extract the zip, pick the right Mojang download, and on Linux ARM64 the box64 check). The rest of the code does not care which OS it runs on
 - `minecraft-bot.service`, `install-service.sh` — (Linux) systemd unit template and the script that installs/removes it
 - `start_bot.vbs`, `start-bot.ps1` — (Windows) helpers to start the bot
 
