@@ -80,34 +80,27 @@ This single bot application is shared by all your Discord servers — you do not
 4. Replace the token string with the token copied from the Discord Developer Portal
 5. Find this line:
    ```javascript
-   OWNER_ID: "<DISCORD_OWNER_ID>",
+   OWNER_ID: "<OWNER_DISCORD_USER_ID>",
    ```
 6. Replace it with your Discord ID. To find it:
    - Enable Developer Mode in Discord (Settings > Advanced > Developer Mode)
    - Right-click your username and select "Copy User ID"
-7. Find the `SERVERS` array. It comes with three example entries — two normal ones plus a private one:
+7. Find the `SERVERS` array. It comes with two example entries — a public one plus a private one:
    ```javascript
    SERVERS: [
        {
-           key: "server1",
-           label: "Server 1",
-           guildId: "<DISCORD_GUILD_ID_1>",
-           rootDir: "<SERVER1_ROOT_PATH>\\bedrock_server",
+           key: "pubblico1",
+           label: "Public Server 1",
+           guildId: "<GUILD_ID_SERVER_1>",
+           rootDir: "<SERVER_1_ROOT_PATH>",
            port: 19132
        },
        {
-           key: "server2",
-           label: "Server 2",
-           guildId: "<DISCORD_GUILD_ID_2>",
-           rootDir: "<SERVER2_ROOT_PATH>\\bedrock_server",
-           port: 19133
-       },
-       {
            key: "privato",
-           label: "Privato",
+           label: "private",
            dm: true,
-           rootDir: "<PRIVATE_SERVER_ROOT_PATH>\\privato",
-           port: 19134
+           rootDir: "<PRIVATE_SERVER_ROOT_PATH>",
+           port: 19133
        }
    ],
    ```
@@ -128,7 +121,7 @@ This single bot application is shared by all your Discord servers — you do not
 
 Repeat this once for **each** Discord server listed in `SERVERS`:
 
-1. Torna a https://discord.com/developers/applications
+1. Go back to https://discord.com/developers/applications
 2. Open the application you created
 3. Go to "OAuth2" > "URL Generator"
 4. Select the "bot" scope
@@ -226,9 +219,9 @@ sudo ./install-service.sh uninstall
 
 This stops, disables and deletes the service. It does **not** touch `config.js`, `state.json` or the Minecraft servers (a server that was running keeps running, without the bot).
 
-### Option B (Windows): Use the Included PowerShell File
+### Option B (Windows): Use the Included VBS File
 
-The `start_bot.vbs` file already contains a script that starts the bot. You can create a shortcut in the Windows Startup folder:
+The `start_bot.vbs` file already contains a script that starts the bot in the background. You can create a shortcut in the Windows Startup folder:
 
 1. Press Windows + R, type `shell:startup`, and press Enter
 2. Create a new shortcut to `start_bot.vbs`
@@ -359,10 +352,6 @@ If the bot cannot start the new server during an update:
 
 Removing an entry from `SERVERS` stops the bot from responding to that Discord server; it does not stop an already-running Minecraft server for you — stop it manually or with `!stop` before removing the entry.
 
-## Manual Start Without Discord (Optional)
-
-`start_server_template.bat` is a template for starting one Minecraft server directly, without going through the bot. Make a copy per server (e.g. `start_server1.bat`), and edit `SERVER_ROOT` to that server's `rootDir`.
-
 ## Custom Configuration
 
 Besides the `SERVERS` array, a few other options can be changed in `config.js`:
@@ -405,8 +394,7 @@ Enjoy!
 
 Before starting, replace the placeholders in the following files with your machine, Discord and bot values.
 
-- `config.js`: `<DISCORD_BOT_TOKEN>`, `<DISCORD_OWNER_ID>`, and inside `SERVERS`, for each server: `<DISCORD_GUILD_ID_N>` and `<SERVERN_ROOT_PATH>` (add/remove entries as needed) — the private entry uses only `<PRIVATE_SERVER_ROOT_PATH>`; also `<SERVER_ROOT_PATH>` for `UPDATE_TMP_DIR`.
-- `start_server_template.bat` (only if you use it): `<SERVERN_ROOT_PATH>` — make one copy per server.
+- `config.js`: `<DISCORD_BOT_TOKEN>`, `<OWNER_DISCORD_USER_ID>`, and inside `SERVERS`, for each public server: `<GUILD_ID_SERVER_1>` and `<SERVER_1_ROOT_PATH>` (add/remove entries as needed) — the private entry uses only `<PRIVATE_SERVER_ROOT_PATH>`; also `<UPDATE_TMP_PATH>` for `UPDATE_TMP_DIR`.
 - `start-bot.ps1` (Windows): `<BOT_FOLDER_PATH>`.
 - `start_bot.vbs` (Windows): `<BOT_FOLDER_PATH>`.
 - `minecraft-bot.service` (Linux): nothing to edit by hand — `install-service.sh` fills `__USER__`, `__BOT_DIR__` and `__NODE__` for you.
