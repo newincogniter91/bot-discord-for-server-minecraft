@@ -408,3 +408,9 @@ Before starting, replace the placeholders in the following files with your machi
 - `minecraft-bot.service` (Linux): nothing to edit by hand — `install-service.sh` fills `__USER__`, `__BOT_DIR__` and `__NODE__` for you.
 
 Never share the Discord token. If the original token was published or shared, revoke it in the Discord Developer Portal and generate a new one.
+
+## Java servers and backups
+
+Add `type: "java"`, `acceptEula: true` and optionally `version` / `memory` to a `SERVERS` entry. Java must be installed by hand. The owner can use `!setversion <version|latest|snapshot|default>` (`!setversionpriv` in DMs). Downgrades are refused.
+
+Before every version change the world and config files are copied to `BACKUP_DIR/<bedrock|java>/<server>/<date>/`, keeping at most `MAX_BACKUPS`.

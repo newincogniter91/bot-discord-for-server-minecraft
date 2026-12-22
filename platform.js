@@ -125,6 +125,26 @@ const windows = {
             }));
     },
 
+    // Windows does not expose the working folder: only servers started with
+    // the full path of server.jar can be recognized (the bot always does).
+    async findJavaProcesses() {
+        const script =
+            "Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" " +
+            "| Select-Object ProcessId, CommandLine | ConvertTo-Json -Compress";
+        try {
+            const out = await runPowerShell(script);
+            if (!out) return [];
+            return [].concat(JSON.parse(out)).flatMap(p => {
+                const m = (p.CommandLine || "").match(/-jar\s+(?:"([^"]*server\.jar)"|(\S*server\.jar))/i);
+                const jar = m && (m[1] || m[2]);
+                return jar && path.isAbsolute(jar) ? [{ pid: p.ProcessId, executablePath: jar }] : [];
+            });
+        } catch (err) {
+            console.error(" Error while searching for Java processes:", err.message);
+            return [];
+        }
+    },
+
     async isPidAlive(pid) {
         if (!pid) return false;
         const script = `Get-Process -Id ${pid} -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id`;
@@ -192,6 +212,20 @@ function bedrockPathOfPid(pid) {
         const target = args.slice(1).find(a => path.basename(a) === LINUX_EXE);
         if (!target) return null;
         return path.resolve(fs.readlinkSync(`/proc/${pid}/cwd`), target);
+    } catch {
+        return null;
+    }
+}
+
+/** Full path of the server.jar a Java PID is running, or null. */
+function javaJarOfPid(pid) {
+    const exe = readExePath(pid);
+    if (!exe || !path.basename(exe).startsWith("java")) return null;
+    try {
+        const args = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+        const jar = args[args.indexOf("-jar") + 1];
+        if (!args.includes("-jar") || path.basename(jar) !== "server.jar") return null;
+        return path.resolve(fs.readlinkSync(`/proc/${pid}/cwd`), jar);
     } catch {
         return null;
     }
@@ -284,6 +318,16 @@ const linux = {
         return found;
     },
 
+    async findJavaProcesses() {
+        const found = [];
+        for (const entry of fs.readdirSync("/proc")) {
+            if (!/^\d+$/.test(entry)) continue;
+            const jar = javaJarOfPid(entry);
+            if (jar) found.push({ pid: Number(entry), executablePath: jar });
+        }
+        return found;
+    },
+
     async isPidAlive(pid) {
         if (!pid) return false;
         try {
@@ -294,7 +338,7 @@ const linux = {
         // Guard against PID reuse: if we can read the executable, it must still be the server
         // (either bedrock_server itself or box64 running it)
         const exe = readExePath(pid);
-        return exe === null || bedrockPathOfPid(pid) !== null;
+        return exe === null || bedrockPathOfPid(pid) !== null || javaJarOfPid(pid) !== null;
     },
 
     extractZip(zipPath, destDir) {

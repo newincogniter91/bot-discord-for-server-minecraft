@@ -16,7 +16,8 @@ const platform = require("./platform");
 const { findVersionFolder } = require("./serverFolder");
 const { isPidAlive } = require("./processDiscovery");
 const { EMPTY_SHUTDOWN_MINUTES, START_IDLE_MINUTES = 10 } = require("./config");
-const { pingPlayerCount } = require("./ping");
+const { pingPlayerCount, pingJavaPlayerCount } = require("./ping");
+const java = require("./javaServer");
 
 const MAX_CRASHES = 5;                       // consecutive crashes before giving up
 const CRASH_RESTART_DELAY_MS = 10 * 1000;
@@ -33,12 +34,16 @@ class ServerManager {
     * @param {function} opts.onCrash - async callback(managerName) called on crash
     * @param {function} opts.onStateChange - callback(managerName, patch) to persist state
      */
-    constructor({ name, label, rootDir, port, preview, onCrash, onCrashLoop, onStateChange }) {
+    constructor({ name, label, rootDir, port, preview, type = "bedrock", memory, acceptEula, versionChoice, onCrash, onCrashLoop, onStateChange }) {
         this.name = name;
         this.label = label;
         this.rootDir = rootDir;
         this.port = port;
         this.preview = preview;
+        this.type = type;
+        this.memory = memory;
+        this.acceptEula = acceptEula;
+        this.versionChoice = versionChoice; // Java only, from config.js
         this.onCrash = onCrash;
         this.onCrashLoop = onCrashLoop;
         this.crashCount = 0;
@@ -92,7 +97,8 @@ class ServerManager {
      */
     async _checkAdoptedEmpty() {
         if (platform.IS_WINDOWS || this.updateLocked) return;
-        const players = await pingPlayerCount(this.port);
+        const ping = this.type === "java" ? pingJavaPlayerCount : pingPlayerCount;
+        const players = await ping(this.port);
         if (!this.adoptedPid) return;
         if (players !== 0) {
             this.adoptedEmptySince = null;
@@ -139,14 +145,22 @@ class ServerManager {
             return { ok: false, message: `Server ${this.label} is already running.` };
         }
 
-        const requirements = platform.checkRequirements();
-        if (!requirements.ok) {
-            return { ok: false, message: requirements.message };
-        }
+        let launch;
+        if (this.type === "java") {
+            const prepared = java.prepareStart(this);
+            if (!prepared.ok) return prepared;
+            launch = prepared.spawn;
+        } else {
+            const requirements = platform.checkRequirements();
+            if (!requirements.ok) {
+                return { ok: false, message: requirements.message };
+            }
 
-        const versionFolder = findVersionFolder(this.rootDir);
-        if (!versionFolder) {
-            return { ok: false, message: ` No installation found for server ${this.label} in ${this.rootDir}.` };
+            const versionFolder = findVersionFolder(this.rootDir);
+            if (!versionFolder) {
+                return { ok: false, message: ` No installation found for server ${this.label} in ${this.rootDir}.` };
+            }
+            launch = () => platform.spawnServer(versionFolder);
         }
 
         this._clearRestartTimer();
@@ -156,9 +170,10 @@ class ServerManager {
         this.playersOnline = 0;
         this.startedBy = "discord";
 
-        console.log(` Starting server ${this.label} from ${versionFolder}...`);
+        console.log(` Starting server ${this.label}...`);
 
-        this.process = platform.spawnServer(versionFolder);
+        this.process = launch();
+        this.process.on("error", err => this._remember(err.message));
         const startedAt = Date.now();
 
         // Output arrives in arbitrary chunks: handle it one full line at a time
@@ -226,12 +241,16 @@ class ServerManager {
     _handleLogLine(line) {
         console.log(`${this.label.toUpperCase()}:`, line.trim());
 
-        if (line.includes("Player connected:")) {
+        // Java: match the server's own message only, so chat cannot fake it
+        const isJava = this.type === "java";
+        const event = isJava && line.trim().match(/\[Server thread\/INFO\]: \w{1,16} (joined|left) the game$/)?.[1];
+
+        if (isJava ? event === "joined" : line.includes("Player connected:")) {
             this.playersOnline++;
             this._clearEmptyTimeout();
         }
 
-        if (line.includes("Player disconnected:")) {
+        if (isJava ? event === "left" : line.includes("Player disconnected:")) {
             this.playersOnline = Math.max(0, this.playersOnline - 1);
             if (this.playersOnline === 0) {
                 this._scheduleEmptyShutdown();

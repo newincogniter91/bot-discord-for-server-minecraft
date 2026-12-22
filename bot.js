@@ -10,8 +10,10 @@ const { startUpdateScheduler } = require("./updateScheduler");
 const { fetchLatestVersion, updateServer, updateFailureMessage } = require("./updater");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
 const platform = require("./platform");
+const java = require("./javaServer");
 
-function getInstalledVersion(rootDir) {
+function getInstalledVersion(rootDir, type) {
+    if (type === "java") return java.readJarInfo(java.jarPath(rootDir))?.id || null;
     const versionFolder = findVersionFolder(rootDir);
     if (!versionFolder) return null;
     return extractVersionFromFolderName(versionFolder);
@@ -77,7 +79,7 @@ function saveFullState() {
 // forced re-download on the next nightly update pass rather than
 // comparing version strings here. Skip inactive servers.
 (function detectChannelSwitch() {
-    for (const server of SERVERS.filter(s => !s.inactive)) {
+    for (const server of SERVERS.filter(s => !s.inactive && s.type !== "java")) {
         const key = server.key;
         const wantedMode = (server.preview ?? USE_PREVIEW) ? "preview" : "stable";
         const installedMode = currentState[key].installedMode;
@@ -123,8 +125,12 @@ for (const server of SERVERS) {
             name: server.key,
             label: server.label,
             rootDir: server.rootDir,
-            port: server.port,
+            port: server.port ?? (server.type === "java" ? 25565 : 19132),
             preview: server.preview ?? USE_PREVIEW,
+            type: server.type,
+            memory: server.memory,
+            acceptEula: server.acceptEula,
+            versionChoice: server.version || (server.preview ? "snapshot" : "latest"),
             onCrash: handleCrash,
             onCrashLoop: handleCrashLoop,
             onStateChange: persistServerState
@@ -143,7 +149,13 @@ client.on("ready", async () => {
 
     // Linux ARM64: the server needs box64. Stay silent if it is installed,
     // otherwise tell the owner (console + DM) that it must be installed by hand.
-    const requirements = platform.checkRequirements();
+    const active = Object.values(managers);
+    if (active.some(m => m.type === "java")) {
+        const problem = java.javaProblem();
+        if (problem) await notifyOwner(client, ` ${problem}`);
+    }
+
+    const requirements = active.some(m => m.type !== "java") ? platform.checkRequirements() : { ok: true };
     if (!requirements.ok) {
         console.warn(` ${requirements.message}`);
         await notifyOwner(client, ` ${requirements.message}`);
@@ -188,6 +200,8 @@ client.on("ready", async () => {
  * If the server is currently in use, the update is cancelled.
  */
 async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
+    if (manager.type === "java") return handleJavaUpdate(msg, manager, stateKey);
+
     let reply;
     try {
         reply = await msg.reply(` Checking for updates for the ${label} server...`);
@@ -257,6 +271,36 @@ async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
     }
 }
 
+/** Java: !update (version = undefined) and !setversion <version|latest|snapshot|default>. */
+async function handleJavaUpdate(msg, manager, stateKey, version) {
+    const { label, rootDir } = manager;
+    if (manager.isRunning()) {
+        return msg.reply(`The ${label} server is in use. Stop it first, then run this command again.`);
+    }
+
+    const saved = currentState[stateKey].javaVersion;
+    const wanted = version === "default" ? null : (version ?? saved);
+    const choice = wanted || manager.versionChoice;
+
+    try {
+        await msg.reply(` Checking ${choice} for the ${label} server...`);
+        if (manager.isRunning()) return msg.reply("Server started in the meantime: update cancelled.");
+
+        const result = await java.updateJavaServer({ manager, choice });
+        // The choice is remembered only if it was accepted
+        if (version !== undefined && !result.refused && !result.skipped) {
+            persistServerState(stateKey, { javaVersion: wanted });
+        }
+        await msg.reply(result.updated
+            ? ` Server ${label} is now on version ${result.to}.`
+            : ` Server ${label} not changed: ${result.reason}.`);
+    } catch (err) {
+        console.error(`Java update failed for ${label}:`, err);
+        await msg.reply(` Update failed for the ${label} server: ${err.message}`);
+        await notifyOwner(msg.client, updateFailureMessage(label, rootDir, err));
+    }
+}
+
 //------------------------------------------------------
 // DISCORD COMMANDS
 //------------------------------------------------------
@@ -281,14 +325,20 @@ async function handleServerCommand(msg, server, manager) {
         msg.reply(manager.status());
 
     if (msg.content === "!version") {
-        const version = getInstalledVersion(server.rootDir);
+        const version = getInstalledVersion(server.rootDir, manager.type);
         msg.reply(version ? `Server version: ${version}` : "No installation found for this server.");
     }
 
     if (msg.content === "!ip") {
         if (!manager.isRunning()) return msg.reply("Server is offline.");
         const ip = await getPublicIP();
-        msg.reply(`IP: ${ip}\nPort: ${server.port}`);
+        msg.reply(`IP: ${ip}\nPort: ${manager.port}`);
+    }
+
+    const setVersion = /^!setversion\s+(\S+)$/.exec(msg.content);
+    if (setVersion && msg.author.id === OWNER_ID) {
+        if (manager.type !== "java") return msg.reply("!setversion is only available for Java servers.");
+        return handleJavaUpdate(msg, manager, server.key, setVersion[1]);
     }
 
     if (msg.content === "!update") {
@@ -305,9 +355,9 @@ client.on("messageCreate", async msg => {
         // DM: private server, owner only, commands with "priv" suffix
         // (!startpriv, !stoppriv, !statuspriv, !versionpriv, !ippriv, !updatepriv)
         if (!dmServer || msg.author.id !== OWNER_ID) return;
-        const m = /^!(start|stop|status|version|ip|update)priv$/.exec(msg.content);
-        if (!m) return;
-        msg.content = "!" + m[1];
+        const m = /^!(start|stop|status|version|ip|update|setversion)priv(\s+\S+)?$/.exec(msg.content);
+        if (!m || (m[2] && m[1] !== "setversion")) return;
+        msg.content = "!" + m[1] + (m[2] || "");
         return handleServerCommand(msg, dmServer, managers[dmServer.key]);
     }
 

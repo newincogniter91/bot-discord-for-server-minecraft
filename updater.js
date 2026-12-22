@@ -33,6 +33,7 @@ const {
 } = require("./config");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
 const platform = require("./platform");
+const { backupServer } = require("./backup");
 
 /**
  * Like fsp.rm(path, { recursive: true, force: true }), but retries on
@@ -177,9 +178,13 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
 
     // 2. gracefully stop the server if running (save the world before updating)
     if (wasRunning) {
+        const pid = serverManager.process?.pid ?? serverManager.adoptedPid;
         serverManager.stop({ reason: `update to v${newVersion}` });
         // Wait until the process has actually closed
         await waitUntilStopped(serverManager, 60000);
+        // An adopted process is forgotten at once: wait for its real exit
+        for (let i = 0; i < 60 && pid && await platform.isPidAlive(pid); i++) await new Promise(r => setTimeout(r, 1000));
+        if (pid && await platform.isPidAlive(pid)) throw new Error("The server did not stop: update aborted");
     }
 
     // 3. download
@@ -187,6 +192,15 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
     const zipPath = path.join(UPDATE_TMP_DIR, `bedrock-server-${newVersion}.zip`);
     console.log(` Downloading version ${newVersion}...`);
     await downloadZip(downloadUrl, zipPath);
+
+    // Backup before changing version (a failure aborts the update)
+    if (oldVersionFolder) {
+        if (serverManager.isRunning()) throw new Error("The server did not stop: update aborted");
+        await backupServer({
+            type: "bedrock", key: serverManager.name,
+            sourceDir: oldVersionFolder, items: FILES_TO_PRESERVE
+        });
+    }
 
     // 4. extract into a dedicated temporary folder
     const extractDir = path.join(UPDATE_TMP_DIR, `extract-${newVersion}-${Date.now()}`);

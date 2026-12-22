@@ -14,7 +14,7 @@
 //    and started through the bot.
 
 const { findRunningBedrockProcesses, matchProcessToRoot } = require("./processDiscovery");
-const { exeName } = require("./platform");
+const { exeName, findJavaProcesses } = require("./platform");
 
 /**
  * @param {Array<{manager: object, rootDir: string}>} targets - one
@@ -23,7 +23,7 @@ const { exeName } = require("./platform");
 async function reconcileOnStartup(targets) {
     console.log(" Searching for servers already running...");
 
-    const processes = await findRunningBedrockProcesses();
+    const processes = [...await findRunningBedrockProcesses(), ...await findJavaProcesses()];
 
     if (processes.length === 0) {
         console.log(` No running ${exeName} server found.`);

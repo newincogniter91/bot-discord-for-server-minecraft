@@ -33,6 +33,16 @@ module.exports = {
     //               build, false = stable. If omitted, USE_PREVIEW
     //               (below) applies.
     //
+    // - type:       optional, "bedrock" (default) or "java". For Java,
+    //               rootDir is the server folder itself (server.jar,
+    //               world, config files) and the default port is 25565.
+    // - version:    Java only: "latest", "snapshot" or a version such as
+    //               "26.3". Default: "latest" ("snapshot" if preview: true).
+    //               The owner can override it with !setversion.
+    // - memory:     Java only: maximum RAM, e.g. "4G" (default "2G")
+    // - acceptEula: Java only: true = you accept the Minecraft EULA
+    //               (https://aka.ms/MinecraftEULA)
+    //
     // - ownerOnly:  optional, default false. If true, only OWNER_ID
     //               (above) can run commands for this server, even
     //               inside its own guild — everyone else's messages
@@ -73,6 +83,14 @@ module.exports = {
     // Operating system the bot runs on: "auto" (detected automatically),
     // "windows" or "linux". Leave "auto" unless you need to force one.
     PLATFORM: "auto",
+
+    // Java executable used by Java servers
+    JAVA_PATH: "java",
+
+    // Backups made before every version change:
+    // BACKUP_DIR/<bedrock|java>/<server key>/<date>/
+    BACKUP_DIR: "<BACKUP_DIR_PATH>",
+    MAX_BACKUPS: 5, // per server; the oldest one is deleted
 
     // Temporary working folder for downloads and extraction during updates
     UPDATE_TMP_DIR: "<UPDATE_TMP_PATH>",

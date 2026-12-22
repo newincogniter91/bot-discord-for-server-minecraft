@@ -9,6 +9,7 @@
 
 const { UPDATE_WINDOW_START_HOUR, UPDATE_WINDOW_END_HOUR } = require("./config");
 const { fetchLatestVersion, updateServer, updateFailureMessage } = require("./updater");
+const { updateJavaServer } = require("./javaServer");
 
 function todayString() {
     const d = new Date();
@@ -44,6 +45,18 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
             const forceUpdate = !!state[key].pendingChannelSwitch;
 
             try {
+                if (manager.type === "java") {
+                    const choice = state[key].javaVersion || manager.versionChoice;
+                    const result = await updateJavaServer({ manager, choice, notify });
+                    console.log(` Server ${manager.label}: ${result.updated ? `updated to ${result.to}` : result.reason}.`);
+                    if (result.updated) await notify?.(` Server ${manager.label} updated to version ${result.to}.`);
+                    // A refused "latest"/"snapshot" is expected (e.g. after a snapshot): no nightly DM
+                    else if (result.refused && !["latest", "snapshot"].includes(choice)) {
+                        await notify?.(` Server ${manager.label} not updated: ${result.reason}.`);
+                    }
+                    continue;
+                }
+
                 // Each server follows its own channel (stable or preview)
                 const latest = await fetchLatestVersion(manager.preview);
                 if (!latest.version) throw new Error("Unable to determine the latest version");
