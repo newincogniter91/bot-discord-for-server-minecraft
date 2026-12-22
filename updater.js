@@ -157,7 +157,14 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
         return { updated: false, reason: "already up to date", mode };
     }
 
+    if (serverManager.updateLocked) {
+        return { updated: false, skipped: true, reason: "an update is already in progress", mode };
+    }
+
+    // Locked for the whole update (nightly or manual): !start is refused
+    serverManager.lockForUpdate();
     const wasRunning = serverManager.isRunning();
+    try {
 
     // 1. warn and kick players if necessary
     if (wasRunning && serverManager.playersOnline > 0 && serverManager.process) {
@@ -216,12 +223,29 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
     // Clean up the temporary zip
     await fsp.rm(zipPath, { force: true });
 
-    // 8. restart if it was running before
+    } finally {
+        serverManager.unlockAfterUpdate();
+    }
+
+    // 8. restart if it was running before (not reached if the update failed)
     if (wasRunning) {
         serverManager.start();
     }
 
     return { updated: true, from: oldVersion, to: newVersion, mode };
+}
+
+/** Owner DM for a failed update. */
+function updateFailureMessage(label, rootDir, err) {
+    let message = ` Update failed for ${label}: ${err.message}\nThe server was not restarted.`;
+    let folders = [];
+    try {
+        folders = fs.readdirSync(rootDir).filter(n => /^bedrock-server-/i.test(n));
+    } catch { /* root not readable: nothing to add */ }
+    if (folders.length > 1) {
+        message += `\nCheck these folders before !start (the new one may not contain your worlds): ${folders.join(", ")}`;
+    }
+    return message;
 }
 
 function waitUntilStopped(serverManager, timeoutMs) {
@@ -236,4 +260,4 @@ function waitUntilStopped(serverManager, timeoutMs) {
     });
 }
 
-module.exports = { fetchLatestVersion, updateServer };
+module.exports = { fetchLatestVersion, updateServer, updateFailureMessage };

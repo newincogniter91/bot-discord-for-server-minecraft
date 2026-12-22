@@ -33,7 +33,8 @@ function matchProcessToRoot(processes, rootDir) {
         const n = path.normalize(p);
         return platform.IS_WINDOWS ? n.toLowerCase() : n;
     };
-    const normalizedRoot = norm(rootDir);
+    // Trailing separator: root "server" must not match "server2"
+    const normalizedRoot = path.join(norm(rootDir), path.sep);
 
     return processes.find(p => {
         if (!p.executablePath) return false;

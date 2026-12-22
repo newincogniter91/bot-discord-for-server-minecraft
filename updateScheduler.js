@@ -8,7 +8,7 @@
 // date (YYYY-MM-DD) stored in state.json.
 
 const { UPDATE_WINDOW_START_HOUR, UPDATE_WINDOW_END_HOUR, USE_PREVIEW } = require("./config");
-const { fetchLatestVersion, updateServer } = require("./updater");
+const { fetchLatestVersion, updateServer, updateFailureMessage } = require("./updater");
 
 function currentMode() {
     return USE_PREVIEW ? "preview" : "stable";
@@ -70,6 +70,11 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
                     forceUpdate
                 });
 
+                if (result.skipped) {
+                    console.log(` Server ${manager.label}: ${result.reason}.`);
+                    continue;
+                }
+
                 if (result.updated) {
                     console.log(` Server ${manager.label} updated: ${result.from || "?"} -> ${result.to} (${result.mode})`);
                     if (notify) {
@@ -91,7 +96,7 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
                 }
             } catch (err) {
                 console.error(` Update failed for ${manager.label}:`, err.message);
-                if (notify) await notify(` Update failed for ${manager.label}: ${err.message}`);
+                if (notify) await notify(updateFailureMessage(manager.label, root, err));
             }
         }
     }

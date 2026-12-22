@@ -7,7 +7,7 @@ const ServerManager = require("./serverManager");
 const state = require("./state");
 const { reconcileOnStartup } = require("./reconcile");
 const { startUpdateScheduler } = require("./updateScheduler");
-const { fetchLatestVersion, updateServer } = require("./updater");
+const { fetchLatestVersion, updateServer, updateFailureMessage } = require("./updater");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
 const platform = require("./platform");
 
@@ -105,6 +105,13 @@ async function handleCrash(name, label) {
     await notifyOwner(client, ` Server ${label} crashed. Restarting...`);
 }
 
+async function handleCrashLoop(label, count, code, log) {
+    await notifyOwner(client,
+        ` Server ${label} crashed ${count} times in a row (exit code ${code}): automatic restart stopped.\n` +
+        `Last log lines:\n\`\`\`\n${log.slice(-1500) || "(no output)"}\n\`\`\``
+    );
+}
+
 const managers = {};
 const serverByGuildId = {};
 let dmServer = null; // server controlled via DM with the owner (config.js "dm: true")
@@ -118,6 +125,7 @@ for (const server of SERVERS) {
             rootDir: server.rootDir,
             port: server.port,
             onCrash: handleCrash,
+            onCrashLoop: handleCrashLoop,
             onStateChange: persistServerState
         });
     }
@@ -213,7 +221,11 @@ async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
 
     await send(` Updating the ${label} server from v${installedVersion || "?"} to v${latest.version}. The server is locked and cannot be started until this finishes...`);
 
-    manager.lockForUpdate();
+    // !start may have arrived while the message above was being sent
+    if (manager.isRunning()) {
+        return send(` The ${label} server was started in the meantime: update cancelled.`);
+    }
+
     try {
         const result = await updateServer({
             rootDir,
@@ -222,6 +234,8 @@ async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
             downloadUrl: latest.url,
             forceUpdate
         });
+
+        if (result.skipped) return send(` Server ${label}: ${result.reason}.`);
 
         if (result.updated || forceUpdate) {
             currentState[stateKey].installedMode = result.mode;
@@ -238,8 +252,7 @@ async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
     } catch (err) {
         console.error(`Manual update failed for ${label}:`, err);
         await send(` Update failed for the ${label} server: ${err.message}`);
-    } finally {
-        manager.unlockAfterUpdate();
+        await notifyOwner(msg.client, updateFailureMessage(label, rootDir, err));
     }
 }
 

@@ -15,7 +15,13 @@
 const platform = require("./platform");
 const { findVersionFolder } = require("./serverFolder");
 const { isPidAlive } = require("./processDiscovery");
-const { EMPTY_SHUTDOWN_MINUTES } = require("./config");
+const { EMPTY_SHUTDOWN_MINUTES, START_IDLE_MINUTES = 10 } = require("./config");
+const { pingPlayerCount } = require("./ping");
+
+const MAX_CRASHES = 5;                       // consecutive crashes before giving up
+const CRASH_RESTART_DELAY_MS = 10 * 1000;
+const STABLE_UPTIME_MS = 5 * 60 * 1000;      // uptime that resets the crash counter
+const LOG_TAIL_LINES = 20;
 
 class ServerManager {
     /**
@@ -27,12 +33,18 @@ class ServerManager {
     * @param {function} opts.onCrash - async callback(managerName) called on crash
     * @param {function} opts.onStateChange - callback(managerName, patch) to persist state
      */
-    constructor({ name, label, rootDir, port, onCrash, onStateChange }) {
+    constructor({ name, label, rootDir, port, onCrash, onCrashLoop, onStateChange }) {
         this.name = name;
         this.label = label;
         this.rootDir = rootDir;
         this.port = port;
         this.onCrash = onCrash;
+        this.onCrashLoop = onCrashLoop;
+        this.crashCount = 0;
+        this.restartTimer = null;
+        this.logTail = [];
+        this.adoptedEmptySince = null;
+        this.adoptedHadPlayers = false;
         this.onStateChange = onStateChange;
 
         this.process = null;          // ChildProcess (only when started by us)
@@ -53,6 +65,8 @@ class ServerManager {
     adopt(pid) {
         this.adoptedPid = pid;
         this.startedBy = "external";
+        this.adoptedEmptySince = null;
+        this.adoptedHadPlayers = false;
         this._persistState();
         console.log(` Server ${this.label}: adopted external process PID ${pid} (started manually or left running).`);
     }
@@ -66,6 +80,29 @@ class ServerManager {
             this.adoptedPid = null;
             this.startedBy = null;
             this._persistState();
+            return;
+        }
+        await this._checkAdoptedEmpty();
+    }
+
+    /**
+     * Adopted processes have no console, so players are counted by pinging
+     * the server port. Linux only: Windows has no clean way to stop them.
+     */
+    async _checkAdoptedEmpty() {
+        if (platform.IS_WINDOWS || this.updateLocked) return;
+        const players = await pingPlayerCount(this.port);
+        if (!this.adoptedPid) return;
+        if (players !== 0) {
+            this.adoptedEmptySince = null;
+            if (players > 0) this.adoptedHadPlayers = true;
+            return;
+        }
+        this.adoptedEmptySince ??= Date.now();
+        const minutes = this.adoptedHadPlayers ? EMPTY_SHUTDOWN_MINUTES : START_IDLE_MINUTES;
+        if (Date.now() - this.adoptedEmptySince >= minutes * 60 * 1000) {
+            console.log(` Adopted server ${this.label} is empty; sending SIGTERM.`);
+            platform.killPid(this.adoptedPid); // cleared by the alive check once it exits
         }
     }
 
@@ -92,9 +129,9 @@ class ServerManager {
     * Start the server executable inside the versioned folder.
     * Returns { ok: bool, message: string }.
      */
-    start() {
+    start({ autoRestart = false } = {}) {
         if (this.updateLocked) {
-            return { ok: false, message: `Server ${this.label} is being updated; please wait.` };
+            return { ok: false, message: `Server ${this.label} is being updated; please try again later.` };
         }
 
         if (this.isRunning()) {
@@ -111,6 +148,9 @@ class ServerManager {
             return { ok: false, message: ` No installation found for server ${this.label} in ${this.rootDir}.` };
         }
 
+        this._clearRestartTimer();
+        if (!autoRestart) this.crashCount = 0;
+        this.logTail = [];
         this.manualStop = false;
         this.playersOnline = 0;
         this.startedBy = "discord";
@@ -118,24 +158,68 @@ class ServerManager {
         console.log(` Starting server ${this.label} from ${versionFolder}...`);
 
         this.process = platform.spawnServer(versionFolder);
+        const startedAt = Date.now();
 
-        this.process.stdout.on("data", data => this._handleLogLine(data.toString()));
-        this.process.stderr.on("data", data => console.error(`${this.label.toUpperCase()} STDERR:`, data.toString()));
+        // Output arrives in arbitrary chunks: handle it one full line at a time
+        let pending = "";
+        this.process.stdout.on("data", data => {
+            const lines = (pending + data.toString()).split("\n");
+            pending = lines.pop();
+            for (const line of lines) {
+                this._remember(line);
+                this._handleLogLine(line);
+            }
+        });
+        this.process.stderr.on("data", data => {
+            this._remember(data.toString());
+            console.error(`${this.label.toUpperCase()} STDERR:`, data.toString());
+        });
 
-        this.process.on("close", async () => {
+        this.process.on("close", async code => {
             const crashed = !this.manualStop;
+            if (pending) this._remember(pending);
+            this._clearEmptyTimeout();
             this.process = null;
             this.startedBy = null;
             this._persistState();
 
-            if (crashed && this.onCrash) {
-                await this.onCrash(this.name, this.label);
-                this.start();
+            if (!crashed) return;
+            if (Date.now() - startedAt >= STABLE_UPTIME_MS) this.crashCount = 0;
+            this.crashCount++;
+
+            if (this.crashCount >= MAX_CRASHES) {
+                if (this.onCrashLoop) {
+                    await this.onCrashLoop(this.label, this.crashCount, code, this.logTail.join("\n"));
+                }
+                return;
             }
+
+            // Armed before the DM, so !stop can cancel it straight away
+            this.restartTimer = setTimeout(() => {
+                this.restartTimer = null;
+                this.start({ autoRestart: true });
+            }, CRASH_RESTART_DELAY_MS);
+            if (this.onCrash) await this.onCrash(this.name, this.label);
         });
 
+        this._scheduleEmptyShutdown(START_IDLE_MINUTES);
         this._persistState();
         return { ok: true, message: ` Server ${this.label} started.` };
+    }
+
+    _remember(text) {
+        this.logTail.push(...text.split("\n").map(l => l.trim()).filter(Boolean));
+        this.logTail = this.logTail.slice(-LOG_TAIL_LINES);
+    }
+
+    _clearEmptyTimeout() {
+        if (this.emptyTimeout) clearTimeout(this.emptyTimeout);
+        this.emptyTimeout = null;
+    }
+
+    _clearRestartTimer() {
+        if (this.restartTimer) clearTimeout(this.restartTimer);
+        this.restartTimer = null;
     }
 
     _handleLogLine(line) {
@@ -143,10 +227,7 @@ class ServerManager {
 
         if (line.includes("Player connected:")) {
             this.playersOnline++;
-            if (this.emptyTimeout) {
-                clearTimeout(this.emptyTimeout);
-                this.emptyTimeout = null;
-            }
+            this._clearEmptyTimeout();
         }
 
         if (line.includes("Player disconnected:")) {
@@ -157,12 +238,12 @@ class ServerManager {
         }
     }
 
-    _scheduleEmptyShutdown() {
+    _scheduleEmptyShutdown(minutes = EMPTY_SHUTDOWN_MINUTES) {
         if (this.emptyTimeout) clearTimeout(this.emptyTimeout);
         this.emptyTimeout = setTimeout(() => {
-            console.log(` Server ${this.label} has been empty for ${EMPTY_SHUTDOWN_MINUTES} minutes; shutting down automatically.`);
+            console.log(` Server ${this.label} has been empty for ${minutes} minutes; shutting down automatically.`);
             this.stop({ reason: "inactivity" });
-        }, EMPTY_SHUTDOWN_MINUTES * 60 * 1000);
+        }, minutes * 60 * 1000);
     }
 
     /**
@@ -171,6 +252,11 @@ class ServerManager {
     * Windows, SIGTERM on Linux) because stdin is unavailable.
      */
     stop({ reason = "manual request" } = {}) {
+        if (this.restartTimer) {
+            this._clearRestartTimer();
+            return { ok: true, message: ` Automatic restart of server ${this.label} cancelled.` };
+        }
+
         if (!this.isRunning()) {
             return { ok: false, message: `Server ${this.label} is already stopped.` };
         }

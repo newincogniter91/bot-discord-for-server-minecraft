@@ -102,6 +102,9 @@ module.exports = {
     // Minutes of inactivity (0 players) before automatic shutdown
     EMPTY_SHUTDOWN_MINUTES: 5,
 
+    // Minutes before shutdown if nobody joins after a start
+    START_IDLE_MINUTES: 10,
+
     // Warning seconds before players are kicked for an update
     UPDATE_KICK_WARNING_SECONDS: 5,
 
