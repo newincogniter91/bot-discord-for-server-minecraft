@@ -77,9 +77,9 @@ function saveFullState() {
 // forced re-download on the next nightly update pass rather than
 // comparing version strings here. Skip inactive servers.
 (function detectChannelSwitch() {
-    const wantedMode = USE_PREVIEW ? "preview" : "stable";
     for (const server of SERVERS.filter(s => !s.inactive)) {
         const key = server.key;
+        const wantedMode = (server.preview ?? USE_PREVIEW) ? "preview" : "stable";
         const installedMode = currentState[key].installedMode;
         if (installedMode && installedMode !== wantedMode) {
             console.log(` Channel switch detected for ${key}: ${installedMode} -> ${wantedMode}. Will re-download on the next nightly update.`);
@@ -124,6 +124,7 @@ for (const server of SERVERS) {
             label: server.label,
             rootDir: server.rootDir,
             port: server.port,
+            preview: server.preview ?? USE_PREVIEW,
             onCrash: handleCrash,
             onCrashLoop: handleCrashLoop,
             onStateChange: persistServerState
@@ -197,7 +198,7 @@ async function handleManualUpdate(msg, { rootDir, manager, label, stateKey }) {
 
     let latest;
     try {
-        latest = await fetchLatestVersion();
+        latest = await fetchLatestVersion(manager.preview);
     } catch (err) {
         return send(` Version check failed: ${err.message}`);
     }

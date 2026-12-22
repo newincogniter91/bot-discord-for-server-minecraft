@@ -33,11 +33,12 @@ class ServerManager {
     * @param {function} opts.onCrash - async callback(managerName) called on crash
     * @param {function} opts.onStateChange - callback(managerName, patch) to persist state
      */
-    constructor({ name, label, rootDir, port, onCrash, onCrashLoop, onStateChange }) {
+    constructor({ name, label, rootDir, port, preview, onCrash, onCrashLoop, onStateChange }) {
         this.name = name;
         this.label = label;
         this.rootDir = rootDir;
         this.port = port;
+        this.preview = preview;
         this.onCrash = onCrash;
         this.onCrashLoop = onCrashLoop;
         this.crashCount = 0;

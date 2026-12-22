@@ -29,6 +29,10 @@ module.exports = {
     //               found dynamically
     // - port:       port this server listens on (must be unique per
     //               server if they run on the same PC)
+    // - preview:    optional. true = this server uses the Bedrock PREVIEW
+    //               build, false = stable. If omitted, USE_PREVIEW
+    //               (below) applies.
+    //
     // - ownerOnly:  optional, default false. If true, only OWNER_ID
     //               (above) can run commands for this server, even
     //               inside its own guild — everyone else's messages
@@ -92,8 +96,8 @@ module.exports = {
     // Official Mojang endpoint used by minecraft.net/.../download/server/bedrock
     VERSION_API_URL: "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links",
 
-    // If true, the bot downloads/updates the Bedrock PREVIEW server
-    // instead of the stable one. Note: to actually join a preview
+    // Default for servers without their own "preview" field. If true, the
+    // bot downloads/updates the Bedrock PREVIEW server instead of the stable one. Note: to actually join a preview
     // server, players need the "Minecraft Preview" app/beta on their
     // client (not the regular Minecraft app) — the two are not
     // cross-compatible with each other's stable counterpart.

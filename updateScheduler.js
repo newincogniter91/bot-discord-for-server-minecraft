@@ -7,12 +7,8 @@
 // The "once per day" check is enforced by comparing the last-check
 // date (YYYY-MM-DD) stored in state.json.
 
-const { UPDATE_WINDOW_START_HOUR, UPDATE_WINDOW_END_HOUR, USE_PREVIEW } = require("./config");
+const { UPDATE_WINDOW_START_HOUR, UPDATE_WINDOW_END_HOUR } = require("./config");
 const { fetchLatestVersion, updateServer, updateFailureMessage } = require("./updater");
-
-function currentMode() {
-    return USE_PREVIEW ? "preview" : "stable";
-}
 
 function todayString() {
     const d = new Date();
@@ -41,19 +37,6 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
         state.lastUpdateCheck = todayString();
         saveState(state);
 
-        let latest;
-        try {
-            latest = await fetchLatestVersion();
-        } catch (err) {
-            console.error(" Version check failed:", err.message);
-            return;
-        }
-
-        if (!latest.version) {
-            console.error(" Unable to determine the latest version.");
-            return;
-        }
-
         for (const { root, manager, key } of targets) {
             // A channel switch (stable <-> preview) means version numbers
             // are not comparable, so force a re-download even if updater.js
@@ -61,6 +44,10 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
             const forceUpdate = !!state[key].pendingChannelSwitch;
 
             try {
+                // Each server follows its own channel (stable or preview)
+                const latest = await fetchLatestVersion(manager.preview);
+                if (!latest.version) throw new Error("Unable to determine the latest version");
+
                 const result = await updateServer({
                     rootDir: root,
                     serverManager: manager,
@@ -90,7 +77,7 @@ function startUpdateScheduler({ state, saveState, targets, notify }) {
                 // Record which channel is now installed and clear the pending flag,
                 // whenever we know the installed version matches the current channel.
                 if (result.updated || forceUpdate) {
-                    state[key].installedMode = currentMode();
+                    state[key].installedMode = result.mode;
                     state[key].pendingChannelSwitch = false;
                     saveState(state);
                 }

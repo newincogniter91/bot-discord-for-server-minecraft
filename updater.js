@@ -29,8 +29,7 @@ const {
     VERSION_API_URL,
     UPDATE_TMP_DIR,
     FILES_TO_PRESERVE,
-    UPDATE_KICK_WARNING_SECONDS,
-    USE_PREVIEW
+    UPDATE_KICK_WARNING_SECONDS
 } = require("./config");
 const { findVersionFolder, extractVersionFromFolderName } = require("./serverFolder");
 const platform = require("./platform");
@@ -59,7 +58,7 @@ async function rmWithRetry(targetPath, { retries = 5, delayMs = 1000 } = {}) {
 }
 
 /** Query the official Mojang API and return { version, url } for this OS. */
-async function fetchLatestVersion() {
+async function fetchLatestVersion(preview) {
     const res = await fetch(VERSION_API_URL);
     if (!res.ok) {
         throw new Error(`Mojang version API returned ${res.status}`);
@@ -70,7 +69,7 @@ async function fetchLatestVersion() {
         throw new Error("Unexpected Mojang API response format");
     }
 
-    const downloadType = platform.downloadType(USE_PREVIEW);
+    const downloadType = platform.downloadType(preview);
     const link = links.find(l => l.downloadType === downloadType);
     if (!link) {
         throw new Error(`Download link not found in the API response (${downloadType})`);
@@ -147,7 +146,7 @@ async function copyPreservedFiles(oldVersionFolder, newVersionFolder) {
 async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, notify, forceUpdate = false }) {
     const oldVersionFolder = findVersionFolder(rootDir);
     const oldVersion = oldVersionFolder ? extractVersionFromFolderName(oldVersionFolder) : null;
-    const mode = USE_PREVIEW ? "preview" : "stable";
+    const mode = serverManager.preview ? "preview" : "stable";
 
     // forceUpdate is set when the stable/preview channel changed since the
     // last install: version numbers between the two channels are not
