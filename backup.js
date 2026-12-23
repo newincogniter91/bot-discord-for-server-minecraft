@@ -28,8 +28,11 @@ async function backupServer({ type, key, sourceDir, items }) {
     const base = path.join(config.BACKUP_DIR || path.join(__dirname, "backups"), type, key);
     await fs.promises.mkdir(base, { recursive: true });
 
-    let name = today();
-    for (let n = 2; fs.existsSync(path.join(base, name)); n++) name = `${today()}_${n}`;
+    // Always above the highest number used today: a number freed by the
+    // rotation must not be reused, or the new backup would count as the oldest
+    const date = today();
+    const last = listBackups(base).filter(n => n.startsWith(date)).pop();
+    const name = last ? `${date}_${Number(last.split("_")[1] || 1) + 1}` : date;
 
     // Copy into a ".partial" folder: an incomplete copy is never counted as a backup
     const dest = path.join(base, name);

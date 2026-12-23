@@ -209,8 +209,19 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
 
     // Final destination inside the server root
     const newVersionFolder = path.join(rootDir, `bedrock-server-${newVersion}`);
+    await fsp.mkdir(rootDir, { recursive: true });
+
+    // Same version again (channel switch): keep the installed folder, which
+    // holds the worlds, under another name until the new one is complete
+    let previousFolder = oldVersionFolder;
+    if (oldVersionFolder === newVersionFolder) {
+        previousFolder = path.join(rootDir, `previous-${path.basename(oldVersionFolder)}-${Date.now()}`);
+        await fsp.rename(oldVersionFolder, previousFolder);
+    }
+
+    try {
     await rmWithRetry(newVersionFolder);
-    await fsp.rename(extractDir, newVersionFolder);
+    await moveFolder(extractDir, newVersionFolder);
 
     // 5. first run to generate the default configuration, then stop
     console.log("First run to generate the configuration...");
@@ -223,14 +234,22 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
     }
 
     // 6. copy preserved files from the old installation
-    if (oldVersionFolder) {
-        await copyPreservedFiles(oldVersionFolder, newVersionFolder);
+    if (previousFolder) {
+        await copyPreservedFiles(previousFolder, newVersionFolder);
+    }
+    } catch (err) {
+        // Put the installed folder back where it was
+        if (previousFolder !== oldVersionFolder) {
+            await rmWithRetry(newVersionFolder);
+            await fsp.rename(previousFolder, oldVersionFolder);
+        }
+        throw err;
     }
 
     // 7. remove the old folder ONLY after the new one is ready
-    if (oldVersionFolder && oldVersionFolder !== newVersionFolder) {
-        await rmWithRetry(oldVersionFolder);
-        console.log(` Removed old installation: ${oldVersionFolder}`);
+    if (previousFolder) {
+        await rmWithRetry(previousFolder);
+        console.log(` Removed old installation: ${previousFolder}`);
     }
 
     // Clean up the temporary zip
@@ -246,6 +265,21 @@ async function updateServer({ rootDir, serverManager, newVersion, downloadUrl, n
     }
 
     return { updated: true, from: oldVersion, to: newVersion, mode };
+}
+
+/** rename(), or copy when the two folders are on different disks. */
+async function moveFolder(source, dest) {
+    try {
+        await fsp.rename(source, dest);
+    } catch (err) {
+        if (err.code !== "EXDEV") throw err;
+        // The temporary name is not seen as an installation if the copy stops
+        const partial = path.join(path.dirname(dest), `partial-${path.basename(dest)}`);
+        await rmWithRetry(partial);
+        await fsp.cp(source, partial, { recursive: true });
+        await fsp.rename(partial, dest);
+        await rmWithRetry(source);
+    }
 }
 
 /** Owner DM for a failed update. */

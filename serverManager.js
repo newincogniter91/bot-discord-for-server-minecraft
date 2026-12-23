@@ -166,6 +166,7 @@ class ServerManager {
         this._clearRestartTimer();
         if (!autoRestart) this.crashCount = 0;
         this.logTail = [];
+        this.stopRequested = false;
         this.manualStop = false;
         this.playersOnline = 0;
         this.startedBy = "discord";
@@ -192,7 +193,8 @@ class ServerManager {
         });
 
         this.process.on("close", async code => {
-            const crashed = !this.manualStop;
+            // "stop" typed in the console or in game ends cleanly: not a crash
+            const crashed = !this.manualStop && !(code === 0 && this.stopRequested);
             if (pending) this._remember(pending);
             this._clearEmptyTimeout();
             this.process = null;
@@ -244,6 +246,12 @@ class ServerManager {
         // Java: match the server's own message only, so chat cannot fake it
         const isJava = this.type === "java";
         const event = isJava && line.trim().match(/\[Server thread\/INFO\]: \w{1,16} (joined|left) the game$/)?.[1];
+
+        // The server's own reply to a stop command (chat cannot fake it)
+        const stopLine = isJava
+            ? /\[Server thread\/INFO\]: (Stopping the server|\[\w{1,16}: Stopping the server\])$/.test(line.trim())
+            : line.includes("Server stop requested");
+        if (stopLine) this.stopRequested = true;
 
         if (isJava ? event === "joined" : line.includes("Player connected:")) {
             this.playersOnline++;
