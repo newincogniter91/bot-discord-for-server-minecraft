@@ -66,7 +66,11 @@ module.exports = {
             guildId: "<GUILD_ID_SERVER_1>",
             rootDir: "<SERVER_1_ROOT_PATH>",
             port: 19132,
-            preview: true // solo questo server
+            preview: true, // solo questo server
+            type: "bedrock", // "bedrock" o "java"
+            dm: false,       // true = comandi solo in DM (senza guildId)
+            ownerOnly: false, // true = comandi solo per OWNER_ID
+            inactive: false  // true = server disattivato
         },
         // To add another public server: copy the block above, change
         // key, label, guildId, rootDir and port (each port must be unique).
@@ -79,7 +83,26 @@ module.exports = {
             dm: true,
             rootDir: "<PRIVATE_SERVER_ROOT_PATH>",
             port: 19133,
-            preview: true // solo questo server
+            preview: true, // solo questo server
+            type: "bedrock",
+            ownerOnly: true,
+            inactive: false
+        },
+        {
+            // Esempio Java: disattivato, metti inactive: false per usarlo
+            key: "java1",
+            label: "Java Server",
+            guildId: "<GUILD_ID_JAVA_SERVER>",
+            rootDir: "<JAVA_SERVER_PATH>", // cartella con server.jar e il mondo
+            port: 25565,
+            type: "java",
+            preview: false,     // true = snapshot, se manca "version"
+            version: "latest",  // "latest", "snapshot" o un numero, es. "26.3"
+            memory: "4G",       // RAM massima
+            acceptEula: false,  // true = accetti la EULA di Minecraft
+            dm: false,
+            ownerOnly: false,
+            inactive: true
         }
     ],
 
