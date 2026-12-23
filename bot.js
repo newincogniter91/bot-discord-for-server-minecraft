@@ -1,7 +1,7 @@
 const { Client, GatewayIntentBits, Partials } = require("discord.js");
 const https = require("https");
 
-const { TOKEN, OWNER_ID, SERVERS, USE_PREVIEW } = require("./config");
+const { TOKEN, OWNER_ID, SERVERS } = require("./config");
 
 const ServerManager = require("./serverManager");
 const state = require("./state");
@@ -73,7 +73,7 @@ function saveFullState() {
     state.save(currentState);
 }
 
-// Detect a stable <-> preview channel change (config.js USE_PREVIEW edited
+// Detect a stable <-> preview channel change (config.js "preview" edited
 // by hand since the last run). Version numbers between the two channels
 // are not directly comparable, so this just flags each server for a
 // forced re-download on the next nightly update pass rather than
@@ -81,7 +81,7 @@ function saveFullState() {
 (function detectChannelSwitch() {
     for (const server of SERVERS.filter(s => !s.inactive && s.type !== "java")) {
         const key = server.key;
-        const wantedMode = (server.preview ?? USE_PREVIEW) ? "preview" : "stable";
+        const wantedMode = server.preview ? "preview" : "stable";
         const installedMode = currentState[key].installedMode;
         if (installedMode && installedMode !== wantedMode) {
             console.log(` Channel switch detected for ${key}: ${installedMode} -> ${wantedMode}. Will re-download on the next nightly update.`);
@@ -126,7 +126,7 @@ for (const server of SERVERS) {
             label: server.label,
             rootDir: server.rootDir,
             port: server.port ?? (server.type === "java" ? 25565 : 19132),
-            preview: server.preview ?? USE_PREVIEW,
+            preview: !!server.preview,
             type: server.type,
             memory: server.memory,
             acceptEula: server.acceptEula,

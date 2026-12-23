@@ -370,7 +370,7 @@ UPDATE_WINDOW_END_HOUR: 5,     // Update window end (5 AM)
 
 EMPTY_SHUTDOWN_MINUTES: 5,     // Inactivity minutes before shutdown
 
-USE_PREVIEW: true,             // true = Bedrock PREVIEW server, false = stable
+preview: true,                 // inside a SERVERS entry: true = PREVIEW, false = stable
 
 PLATFORM: "auto",              // "auto" = detect the OS, or force "windows" / "linux"
 ```
@@ -392,7 +392,7 @@ After changing `config.js`, restart the bot.
 ## Final Notes
 
 - The bot works best if the PC does not enter standby between 2 and 5 (the update window)
-- Servers are updated with the build for the system the bot runs on: if you move the bot from Windows to Linux (or back), set `USE_PREVIEW` as you like and let the next update download the matching build, or install the right build by hand
+- Servers are updated with the build for the system the bot runs on: if you move the bot from Windows to Linux (or back), set each server's `preview` as you like and let the next update download the matching build, or install the right build by hand
 - If you use a local monitor, nightly updates will not show popups — everything runs in the background
 - If problems persist, check the `logs/` folder (if created by the bot during execution)
 

@@ -29,9 +29,10 @@ module.exports = {
     //               found dynamically
     // - port:       port this server listens on (must be unique per
     //               server if they run on the same PC)
-    // - preview:    optional. true = this server uses the Bedrock PREVIEW
-    //               build, false = stable. If omitted, USE_PREVIEW
-    //               (below) applies.
+    // - preview:    optional. true = this server uses the PREVIEW build
+    //               (Java: snapshot), false or omitted = stable. To join a
+    //               Bedrock preview server, players need the "Minecraft
+    //               Preview" app.
     //
     // - type:       optional, "bedrock" (default) or "java". For Java,
     //               rootDir is the server folder itself (server.jar,
@@ -64,7 +65,8 @@ module.exports = {
             label: "Public Server 1",
             guildId: "<GUILD_ID_SERVER_1>",
             rootDir: "<SERVER_1_ROOT_PATH>",
-            port: 19132
+            port: 19132,
+            preview: true // solo questo server
         },
         // To add another public server: copy the block above, change
         // key, label, guildId, rootDir and port (each port must be unique).
@@ -76,7 +78,8 @@ module.exports = {
             label: "private",
             dm: true,
             rootDir: "<PRIVATE_SERVER_ROOT_PATH>",
-            port: 19133
+            port: 19133,
+            preview: true // solo questo server
         }
     ],
 
@@ -113,13 +116,6 @@ module.exports = {
 
     // Official Mojang endpoint used by minecraft.net/.../download/server/bedrock
     VERSION_API_URL: "https://net-secondary.web.minecraft-services.net/api/v1.0/download/links",
-
-    // Default for servers without their own "preview" field. If true, the
-    // bot downloads/updates the Bedrock PREVIEW server instead of the stable one. Note: to actually join a preview
-    // server, players need the "Minecraft Preview" app/beta on their
-    // client (not the regular Minecraft app) — the two are not
-    // cross-compatible with each other's stable counterpart.
-    USE_PREVIEW: true,
 
     // Minutes of inactivity (0 players) before automatic shutdown
     EMPTY_SHUTDOWN_MINUTES: 5,
